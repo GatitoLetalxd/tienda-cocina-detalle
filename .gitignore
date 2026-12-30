@@ -1,0 +1,23 @@
+# Dependencies & builds
+**/node_modules/
+**/dist/
+**/*.tsbuildinfo
+*.log
+
+# Environment secrets & runtime data
+**/.env
+**/.env.local
+**/.env.*.local
+!**/.env.example
+app/server/data/
+app/server/uploads/
+
+# Local raw & draft photo folders (not needed for deployment)
+Fotos sin editar/
+Fotos editadas (pruebas)/
+Catalogo_Ordenado/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
