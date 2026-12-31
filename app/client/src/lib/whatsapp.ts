@@ -14,6 +14,14 @@ export function buildWhatsAppLink(phone: string, message: string): string {
   return `https://wa.me/${clean}?text=${encodeURIComponent(message)}`;
 }
 
+export function buildSearchInquiryMessage(storeName: string, query: string): string {
+  const clean = query.trim();
+  if (!clean) {
+    return `Hola *${storeName}*, quisiera consultar por la disponibilidad de un producto.`;
+  }
+  return `Hola *${storeName}*, estuve buscando "${clean}" en su catálogo web. ¿Lo tienen disponible o algún modelo parecido?`;
+}
+
 export function buildSingleProductMessage(
   storeName: string,
   product: Product,

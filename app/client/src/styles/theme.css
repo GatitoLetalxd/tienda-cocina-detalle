@@ -125,6 +125,19 @@ dialog.drawer-dialog {
   box-shadow: -16px 0 48px rgba(47, 36, 30, 0.2);
 }
 
+/* Mobile full-screen search modal dialog */
+dialog.search-mobile-dialog {
+  margin: 0;
+  padding: 0;
+  width: 100dvw;
+  max-width: 100dvw;
+  height: 100dvh;
+  max-height: 100dvh;
+  border: 0;
+  background-color: var(--bg-cream);
+  color: var(--espresso);
+}
+
 /* Admin confirm & product modal dialogs */
 dialog.admin-dialog {
   width: min(860px, calc(100dvw - 1.5rem));
@@ -399,6 +412,16 @@ dialog.lightbox-dialog::backdrop {
   .btn-touch {
     min-height: 52px;
   }
+}
+
+/* Hide native WebKit search clear/decoration icons where a custom clear button is rendered */
+.search-input-clean::-webkit-search-decoration,
+.search-input-clean::-webkit-search-cancel-button,
+.search-input-clean::-webkit-search-results-button,
+.search-input-clean::-webkit-search-results-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
 }
 
 .visually-hidden {

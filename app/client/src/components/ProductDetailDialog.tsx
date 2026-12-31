@@ -16,6 +16,7 @@ import { handleDialogBackdropClick } from '../lib/dialogHelpers';
 
 interface ProductDetailDialogProps {
   product: Product | null;
+  initialVariantId?: number | null;
   settings: StoreSettings;
   onClose: () => void;
   onAddToCart: (product: Product, variant: ProductVariant | null, quantity: number) => void;
@@ -23,6 +24,7 @@ interface ProductDetailDialogProps {
 
 export default function ProductDetailDialog({
   product,
+  initialVariantId = null,
   settings,
   onClose,
   onAddToCart,
@@ -44,21 +46,49 @@ export default function ProductDetailDialog({
     if (!dialog) return;
 
     if (product) {
-      const initialVariant = product.variants[0]?.id ?? null;
-      setSelectedVariantId(initialVariant);
-      setActiveSlide(0);
+      const matchedVariantId =
+        initialVariantId != null && product.variants.some((v) => v.id === initialVariantId)
+          ? initialVariantId
+          : (product.variants[0]?.id ?? null);
+      const matchedSlide =
+        matchedVariantId != null
+          ? Math.max(
+              0,
+              product.images.findIndex((img) => img.variant_id === matchedVariantId)
+            )
+          : 0;
+      setSelectedVariantId(matchedVariantId);
+      setActiveSlide(matchedSlide);
       setQuantity(1);
       setZoomOpen(false);
       if (!dialog.open) {
         dialog.showModal();
       }
-      if (galleryRef.current) {
-        galleryRef.current.scrollLeft = 0;
-      }
+      const raf = window.requestAnimationFrame(() => {
+        const el = galleryRef.current;
+        if (!el) return;
+        programmaticTargetRef.current = matchedSlide;
+        if (programmaticTimerRef.current !== null) {
+          window.clearTimeout(programmaticTimerRef.current);
+        }
+        programmaticTimerRef.current = window.setTimeout(() => {
+          programmaticTargetRef.current = null;
+          programmaticTimerRef.current = null;
+        }, 250);
+        // Temporarily override CSS scroll-behavior: smooth and scroll-snap so mount jump lands instantly
+        el.style.scrollBehavior = 'auto';
+        el.style.scrollSnapType = 'none';
+        el.scrollLeft = matchedSlide * el.clientWidth;
+        window.requestAnimationFrame(() => {
+          el.style.scrollBehavior = '';
+          el.style.scrollSnapType = '';
+        });
+      });
+      return () => window.cancelAnimationFrame(raf);
     } else if (dialog.open) {
       dialog.close();
     }
-  }, [product]);
+  }, [product, initialVariantId]);
 
   useEffect(() => {
     const lb = lightboxRef.current;

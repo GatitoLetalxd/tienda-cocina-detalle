@@ -1,7 +1,15 @@
-import { useEffect, useMemo, useState } from 'react';
-import { MessageCircle, ShoppingBag } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { MessageCircle, ShoppingBag, X } from 'lucide-react';
 import { api } from '../lib/api';
 import { loadCart, makeCartKey, saveCart } from '../lib/cart';
+import {
+  clearRecentSearches,
+  loadRecentSearches,
+  POPULAR_SEARCHES,
+  saveRecentSearch,
+  searchProducts,
+} from '../lib/search';
+import { buildSearchInquiryMessage, buildWhatsAppLink } from '../lib/whatsapp';
 import type {
   CartItem,
   Category,
@@ -16,6 +24,9 @@ import CategoryBar from '../components/CategoryBar';
 import ProductCard from '../components/ProductCard';
 import ProductDetailDialog from '../components/ProductDetailDialog';
 import CartDrawerDialog from '../components/CartDrawerDialog';
+import MobileSearchDialog, {
+  type MobileSearchDialogHandle,
+} from '../components/MobileSearchDialog';
 import HowToBuySection from '../components/HowToBuySection';
 import ShippingTrustBanner from '../components/ShippingTrustBanner';
 import FloatingWhatsApp from '../components/FloatingWhatsApp';
@@ -42,9 +53,15 @@ export default function StorefrontPage() {
 
   const [selectedCategory, setSelectedCategory] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [recentSearches, setRecentSearches] = useState<string[]>(() => loadRecentSearches());
   const [sortBy, setSortBy] = useState<'featured' | 'name_asc' | 'price_asc'>('featured');
 
-  const [activeProduct, setActiveProduct] = useState<Product | null>(null);
+  const mobileSearchRef = useRef<MobileSearchDialogHandle>(null);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const [activeProductSelection, setActiveProductSelection] = useState<{
+    product: Product;
+    initialVariantId: number | null;
+  } | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
   const [cart, setCart] = useState<CartItem[]>(() => loadCart());
   const [toast, setToast] = useState('');
@@ -113,26 +130,17 @@ export default function StorefrontPage() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
+  const trimmedSearch = searchQuery.trim();
+
+  const searchResults = useMemo(
+    () => searchProducts(products, searchQuery),
+    [products, searchQuery]
+  );
+
   const filteredProducts = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const list = products.filter((p) => {
-      if (selectedCategory !== 'all' && p.category_slug !== selectedCategory) {
-        return false;
-      }
-      if (!q) return true;
-      const haystack = [
-        p.name,
-        p.subtitle,
-        p.description,
-        p.sku,
-        p.material,
-        p.category_name ?? '',
-        ...p.variants.map((v) => v.label),
-      ]
-        .join(' ')
-        .toLowerCase();
-      return haystack.includes(q);
-    });
+    const list = trimmedSearch
+      ? searchResults.map((r) => r.product)
+      : products.filter((p) => selectedCategory === 'all' || p.category_slug === selectedCategory);
 
     if (sortBy === 'name_asc') {
       return [...list].sort((a, b) => a.name.localeCompare(b.name, 'es'));
@@ -145,7 +153,50 @@ export default function StorefrontPage() {
       });
     }
     return list;
-  }, [products, selectedCategory, searchQuery, sortBy]);
+  }, [products, searchResults, trimmedSearch, selectedCategory, sortBy]);
+
+  const scrollToCatalog = () => {
+    const el = document.getElementById('catalogo');
+    el?.scrollIntoView({
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    });
+  };
+
+  const handleSearchChange = (q: string) => {
+    setSearchQuery(q);
+    if (q.trim().length > 0 && selectedCategory !== 'all') {
+      setSelectedCategory('all');
+    }
+  };
+
+  const handleCategorySelect = (slug: string) => {
+    setSelectedCategory(slug);
+    if (searchQuery) {
+      setSearchQuery('');
+    }
+  };
+
+  const handleCommitSearch = (rawQuery: string) => {
+    const clean = rawQuery.trim();
+    setSearchQuery(clean);
+    if (clean) {
+      setRecentSearches(saveRecentSearch(clean));
+      setSelectedCategory('all');
+    }
+    scrollToCatalog();
+  };
+
+  const handleSelectProductFromSearch = (product: Product, variant: ProductVariant | null) => {
+    if (searchQuery.trim().length >= 2) {
+      setRecentSearches(saveRecentSearch(searchQuery));
+    }
+    setActiveProductSelection({ product, initialVariantId: variant?.id ?? null });
+  };
+
+  const handleClearRecentSearches = () => {
+    clearRecentSearches();
+    setRecentSearches([]);
+  };
 
   const addToCart = (product: Product, variant: ProductVariant | null, quantity: number) => {
     const key = makeCartKey(product.id, variant?.id ?? null);
@@ -210,25 +261,39 @@ export default function StorefrontPage() {
   const handleSelectCategoryFromCarousel = (categorySlug: string) => {
     setSelectedCategory(categorySlug);
     setSearchQuery('');
-    const el = document.getElementById('catalogo');
-    el?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    scrollToCatalog();
   };
 
   const handleOpenProductSlugFromCarousel = (slug: string) => {
     const match = products.find((p) => p.slug === slug);
     if (match) {
-      setActiveProduct(match);
+      setActiveProductSelection({ product: match, initialVariantId: null });
     } else {
       handleSelectCategoryFromCarousel('all');
     }
   };
+
+  const activeProduct = activeProductSelection?.product ?? null;
+  const anyModalOpen = mobileSearchOpen || cartOpen || Boolean(activeProduct);
+  const waEmptySearchUrl = buildWhatsAppLink(
+    settings.whatsapp_primary,
+    buildSearchInquiryMessage(settings.store_name, trimmedSearch)
+  );
 
   return (
     <div className="min-h-dvh flex flex-col">
       <Header
         storeName={settings.store_name}
         searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
+        onSearchChange={handleSearchChange}
+        searchResults={searchResults}
+        recentSearches={recentSearches}
+        onClearRecentSearches={handleClearRecentSearches}
+        onSelectProduct={handleSelectProductFromSearch}
+        onCommitSearch={handleCommitSearch}
+        onOpenMobileSearch={() => mobileSearchRef.current?.open()}
+        settings={settings}
+        isSearchInert={anyModalOpen}
         cartCount={cartCount}
         onOpenCart={() => setCartOpen(true)}
       />
@@ -254,7 +319,7 @@ export default function StorefrontPage() {
               categories={categories}
               categoryThumbs={categoryThumbs}
               selectedSlug={selectedCategory}
-              onSelect={setSelectedCategory}
+              onSelect={handleCategorySelect}
               totalProducts={products.length}
             />
 
@@ -268,12 +333,40 @@ export default function StorefrontPage() {
                 onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
                 className="min-h-[42px] rounded-full border border-[var(--border-warm)] bg-white px-3.5 text-[16px] text-[var(--espresso)] focus:border-[var(--terracotta)] focus:outline-none"
               >
-                <option value="featured">Destacados</option>
+                <option value="featured">{trimmedSearch ? 'Más relevantes' : 'Destacados'}</option>
                 <option value="name_asc">Nombre (A–Z)</option>
                 <option value="price_asc">Menor precio</option>
               </select>
             </div>
           </div>
+
+          {/* Active search status bar */}
+          {trimmedSearch && !loading && !error && (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border-warm)] bg-white/90 px-4 py-2.5 text-sm shadow-xs">
+              <p className="text-[var(--espresso)]">
+                {filteredProducts.length === 0 ? (
+                  <>
+                    Sin resultados para <strong className="font-semibold">«{trimmedSearch}»</strong>
+                  </>
+                ) : (
+                  <>
+                    Mostrando{' '}
+                    <strong className="font-semibold">{filteredProducts.length}</strong>{' '}
+                    {filteredProducts.length === 1 ? 'resultado' : 'resultados'} para{' '}
+                    <strong className="font-semibold">«{trimmedSearch}»</strong>
+                  </>
+                )}
+              </p>
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-full bg-[var(--surface-soft)] px-3 text-xs font-semibold text-[var(--espresso)] hover:bg-[#e8dccd] transition-colors cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+                Limpiar búsqueda
+              </button>
+            </div>
+          )}
 
           {/* Product grid */}
           {loading ? (
@@ -297,20 +390,50 @@ export default function StorefrontPage() {
               {error}
             </div>
           ) : filteredProducts.length === 0 ? (
-            <div className="mt-10 rounded-2xl border border-[var(--border-warm)] bg-white p-10 text-center">
+            <div className="mt-8 rounded-2xl border border-[var(--border-warm)] bg-white p-7 sm:p-10 text-center">
               <p className="text-base font-semibold text-[var(--espresso)]">
-                No encontramos productos para esa búsqueda.
+                {trimmedSearch
+                  ? `No encontramos productos para «${trimmedSearch}».`
+                  : 'No encontramos productos en esta categoría.'}
               </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchQuery('');
-                  setSelectedCategory('all');
-                }}
-                className="btn-touch mt-4 rounded-xl bg-[var(--terracotta)] px-5 text-sm font-semibold text-white hover:bg-[var(--terracotta-dark)] cursor-pointer"
-              >
-                Ver todo el catálogo
-              </button>
+              <p className="mt-1.5 text-sm text-[var(--cocoa)]">
+                Prueba con otra palabra o escríbenos directo si buscas un modelo específico.
+              </p>
+
+              <div className="mt-4 flex flex-wrap justify-center gap-2">
+                {POPULAR_SEARCHES.slice(0, 6).map((term) => (
+                  <button
+                    key={`cat-empty-${term}`}
+                    type="button"
+                    onClick={() => handleCommitSearch(term)}
+                    className="inline-flex min-h-[40px] items-center rounded-full border border-[var(--border-warm)] bg-[var(--bg-cream)]/70 px-3.5 text-xs font-semibold text-[var(--espresso)] hover:border-[var(--terracotta)] hover:bg-[#faf1ec] transition-colors cursor-pointer"
+                  >
+                    {term}
+                  </button>
+                ))}
+              </div>
+
+              <div className="mt-6 flex flex-wrap justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setSelectedCategory('all');
+                  }}
+                  className="btn-touch rounded-xl bg-[var(--terracotta)] px-5 text-sm font-semibold text-white hover:bg-[var(--terracotta-dark)] cursor-pointer"
+                >
+                  Ver todo el catálogo
+                </button>
+                <a
+                  href={waEmptySearchUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn-touch inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 text-sm font-semibold text-white hover:bg-emerald-700 transition-colors no-underline"
+                >
+                  <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                  Consultar por WhatsApp
+                </a>
+              </div>
             </div>
           ) : (
             <div className="mt-6 grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-3 xl:grid-cols-4">
@@ -320,7 +443,9 @@ export default function StorefrontPage() {
                   product={product}
                   index={index}
                   showWholesale={settings.show_wholesale_prices === '1'}
-                  onOpen={setActiveProduct}
+                  onOpen={(p) =>
+                    setActiveProductSelection({ product: p, initialVariantId: null })
+                  }
                   onQuickAdd={(p) => addToCart(p, null, 1)}
                 />
               ))}
@@ -337,11 +462,11 @@ export default function StorefrontPage() {
 
       <FloatingWhatsApp
         settings={settings}
-        liftForMobileBar={cartCount > 0 && !cartOpen && !activeProduct}
+        liftForMobileBar={cartCount > 0 && !anyModalOpen}
       />
 
       {/* Mobile sticky floating cart button when items exist */}
-      {cartCount > 0 && !cartOpen && !activeProduct && (
+      {cartCount > 0 && !anyModalOpen && (
         <div className="fixed bottom-4 left-4 right-4 z-20 flex justify-center sm:hidden pointer-events-none">
           <button
             type="button"
@@ -366,10 +491,31 @@ export default function StorefrontPage() {
         </div>
       )}
 
+      <MobileSearchDialog
+        ref={mobileSearchRef}
+        searchQuery={searchQuery}
+        onSearchChange={handleSearchChange}
+        results={searchResults}
+        categories={categories}
+        categoryThumbs={categoryThumbs}
+        recentSearches={recentSearches}
+        onClearRecentSearches={handleClearRecentSearches}
+        onSelectProduct={handleSelectProductFromSearch}
+        onSelectCategory={(slug) => {
+          setSelectedCategory(slug);
+          setSearchQuery('');
+          scrollToCatalog();
+        }}
+        onCommitSearch={handleCommitSearch}
+        onOpenChange={setMobileSearchOpen}
+        settings={settings}
+      />
+
       <ProductDetailDialog
         product={activeProduct}
+        initialVariantId={activeProductSelection?.initialVariantId ?? null}
         settings={settings}
-        onClose={() => setActiveProduct(null)}
+        onClose={() => setActiveProductSelection(null)}
         onAddToCart={addToCart}
       />
 

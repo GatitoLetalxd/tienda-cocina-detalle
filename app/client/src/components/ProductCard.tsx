@@ -1,6 +1,6 @@
 import { Images, Layers, Package, Plus } from 'lucide-react';
 import type { Product } from '../lib/types';
-import { formatSoles } from '../lib/currency';
+import { formatSoles, getProductPriceLabel } from '../lib/currency';
 
 interface ProductCardProps {
   product: Product;
@@ -8,27 +8,6 @@ interface ProductCardProps {
   showWholesale: boolean;
   onOpen: (product: Product) => void;
   onQuickAdd: (product: Product) => void;
-}
-
-function getPriceLabel(product: Product): { label: string; isConsult: boolean; prefix?: string } {
-  if (product.variants.length > 0) {
-    const prices = product.variants
-      .map((v) => v.price_retail_cents || product.price_retail_cents)
-      .filter((p) => p > 0);
-    if (prices.length === 0) {
-      return { label: 'Consultar precio', isConsult: true };
-    }
-    const min = Math.min(...prices);
-    const max = Math.max(...prices);
-    if (min === max) {
-      return { label: formatSoles(min), isConsult: false };
-    }
-    return { label: formatSoles(min), isConsult: false, prefix: 'Desde ' };
-  }
-  if (product.price_retail_cents > 0) {
-    return { label: formatSoles(product.price_retail_cents), isConsult: false };
-  }
-  return { label: 'Consultar precio', isConsult: true };
 }
 
 export default function ProductCard({
@@ -40,7 +19,7 @@ export default function ProductCard({
 }: ProductCardProps) {
   const primaryImage =
     product.images.find((i) => i.is_primary) ?? product.images[0] ?? null;
-  const priceInfo = getPriceLabel(product);
+  const priceInfo = getProductPriceLabel(product);
   const isDeferred = index >= 4;
   const isAboveFoldCard = index < 2;
   const variantCount = product.variants.length;
